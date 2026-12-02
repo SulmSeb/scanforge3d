@@ -16,6 +16,10 @@ class MeshReport:
     watertight: bool
     scaled: bool
     volume_cm3: float | None
+    # Gesamttransformation Rekonstruktion (COLMAP-Koordinaten) -> fertiges Modell (mm)
+    transform: np.ndarray | None = None
+    # Höhe der Auflage-Ebene (Bogen/Tisch) im fertigen Modell (liegt knapp unter z = 0)
+    floor_z: float = 0.0
 
 
 def load_mesh(path: Path) -> trimesh.Trimesh:
@@ -79,12 +83,17 @@ def postprocess(mesh_path: Path, out_dir: Path, *, sheet_T: np.ndarray | None,
     m = load_mesh(mesh_path)
     log(f"Rohes Mesh: {len(m.faces):,} Dreiecke".replace(",", "."))
     scaled = False
+    acc = np.eye(4)            # alle angewandten Transformationen (für die Silhouetten-Hülle)
+    floor = 0.0                # z der Auflage-Ebene vor dem letzten Verschieben
     if sheet_T is not None:
         m.apply_transform(sheet_T)
+        acc = sheet_T @ acc
         if camera_centers is not None and len(camera_centers):
             cz = (sheet_T[:3, :3] @ camera_centers.T).T[:, 2] + sheet_T[2, 3]
             if np.median(cz) < 0:  # sollte nicht vorkommen – zur Sicherheit umdrehen
-                m.apply_transform(np.diag([1, -1, -1, 1.0]))
+                F = np.diag([1, -1, -1, 1.0])
+                m.apply_transform(F)
+                acc = F @ acc
         # nur den Bereich über dem Bogen behalten
         keep = np.all(np.abs(m.vertices[:, :2]) < [sheet_size[0] / 2 + 20, sheet_size[1] / 2 + 20], axis=1)
         m.update_vertices(keep)
@@ -110,6 +119,7 @@ def postprocess(mesh_path: Path, out_dir: Path, *, sheet_T: np.ndarray | None,
             T[:3, :3] = R
             T[:3, 3] = R @ (d * n)   # Punkt -d*n der Ebene auf den Ursprung schieben
             m.apply_transform(T)
+            acc = T @ acc
             m = cut_below(m, ext * 0.004)
             log("Untergrund-Ebene erkannt und entfernt")
     m = largest_component(m)
@@ -119,8 +129,12 @@ def postprocess(mesh_path: Path, out_dir: Path, *, sheet_T: np.ndarray | None,
     a = np.arctan2(V[1, -1], V[0, -1])
     Rz = trimesh.transformations.rotation_matrix(-a, [0, 0, 1])
     m.apply_transform(Rz)
+    acc = Rz @ acc
     if sheet_T is None and target_longest_mm:
-        m.apply_scale(target_longest_mm / float(max(m.extents)))
+        k = target_longest_mm / float(max(m.extents))
+        m.apply_scale(k)
+        acc = np.diag([k, k, k, 1.0]) @ acc
+        floor *= k
         scaled = True
     trimesh.repair.fix_normals(m)
     trimesh.repair.fill_holes(m)
@@ -131,7 +145,10 @@ def postprocess(mesh_path: Path, out_dir: Path, *, sheet_T: np.ndarray | None,
             log(f"Hinweis: Reduktion übersprungen ({e.__class__.__name__})")
     # aufs Druckbett: unten auf z = 0, in xy zentriert
     lo, hi = m.bounds
-    m.apply_translation([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
+    shift = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]]
+    m.apply_translation(shift)
+    acc = trimesh.transformations.translation_matrix(shift) @ acc
+    floor += shift[2]
     out_dir.mkdir(parents=True, exist_ok=True)
     stl = out_dir / "modell.stl"
     m.export(stl)
@@ -140,5 +157,6 @@ def postprocess(mesh_path: Path, out_dir: Path, *, sheet_T: np.ndarray | None,
     except Exception:
         pass
     vol = float(m.volume) / 1000 if m.is_watertight and scaled else None
-    rep = MeshReport(tuple(float(x) for x in m.extents), len(m.faces), bool(m.is_watertight), scaled, vol)
+    rep = MeshReport(tuple(float(x) for x in m.extents), len(m.faces), bool(m.is_watertight), scaled, vol,
+                     transform=acc, floor_z=float(floor))
     return stl, rep

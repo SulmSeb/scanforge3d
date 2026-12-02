@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import colmap_io, imageprep, markers, meshtools
+from . import colmap_io, imageprep, markers, meshtools, silhouette
 
 PRESETS = {
     "Schnell":  {"max_side": 1600, "res_level": 2, "refine": False},
@@ -29,6 +29,8 @@ STAGES = [  # (Schlüssel, Anzeigename, Gewicht für den Fortschrittsbalken)
     ("mesh", "Oberfläche erzeugen", 10),
     ("refine", "Feinschliff", 0),
     ("post", "Druckfertig machen", 8),
+    ("hull", "Kristall-Umriss aus den Fotos", 0),
+    ("sockel", "Sockel erzeugen", 0),
 ]
 
 
@@ -95,6 +97,9 @@ class Settings:
     use_sheet: bool = True
     cut_mm: float = 0.6
     target_longest_mm: float | None = None   # nur ohne Maßstabsbogen
+    control_line_mm: float = 100.0           # nachgemessene Kontrolllinie des Bogens
+    crystal_mode: bool = True                # Kristall/Mineral: Silhouetten-Hülle + Sockel
+    sockel: object | None = None             # SockelSettings (None = Standard)
 
 
 @dataclass
@@ -102,6 +107,9 @@ class Result:
     stl: Path
     report: meshtools.MeshReport
     scale_source: str
+    hull_path: Path | None = None
+    sockel_files: dict | None = None
+    sockel_info: object | None = None
 
 
 class Pipeline:
@@ -117,6 +125,8 @@ class Pipeline:
         self._total_weight = sum(w for k, _, w in STAGES if k != "refine")
         if PRESETS[settings.preset]["refine"]:
             self._total_weight += 10
+        if settings.crystal_mode:
+            self._total_weight += 12
 
     # ---------- Hilfsfunktionen ----------
     def cancel(self):
@@ -130,7 +140,7 @@ class Pipeline:
         name = dict((k, n) for k, n, _ in STAGES)[key]
         self.on_stage(key, name)
         self.log(f"\n=== {name} ===")
-        self._cur_weight = dict((k, w) for k, _, w in STAGES)[key] or 10
+        self._cur_weight = dict((k, w) for k, _, w in STAGES)[key] or {"hull": 9, "sockel": 3}.get(key, 10)
         self.on_progress(self._done_weight / self._total_weight)
 
     def _stage_done(self):
@@ -239,6 +249,19 @@ class Pipeline:
             if align is None:
                 self.log("WARNUNG: Maßstabsbogen nicht (ausreichend) erkannt – Modell wird ohne "
                          "echten Maßstab erzeugt.")
+            else:
+                c = float(self.s.control_line_mm or 100.0) / 100.0
+                if abs(c - 1.0) > 1e-6:
+                    if abs(c - 1.0) > 0.1:
+                        raise PipelineError(f"Kontrolllinie {self.s.control_line_mm} mm ist unplausibel "
+                                            "(erwartet ca. 100 mm). Bitte nachmessen.")
+                    align.T = np.diag([c, c, c, 1.0]) @ align.T
+                    self.log(f"Druckmaßstab des Bogens korrigiert: Kontrolllinie {self.s.control_line_mm:.1f} mm "
+                             f"(Faktor {c:.4f})")
+                if align.rms_mm > 0.8:
+                    self.log(f"Hinweis: Marker-Restfehler {align.rms_mm:.2f} mm ist erhöht (Bogen gewellt oder "
+                             "Marker unscharf). Für Sockel: Kristall mit Messschieber nachmessen und im "
+                             "Sockel-Tab eintragen.")
         self._stage_done()
 
         self._stage("densify")
@@ -271,11 +294,37 @@ class Pipeline:
             cut_mm=self.s.cut_mm, target_longest_mm=None if align else self.s.target_longest_mm,
             log=self.log)
         self._stage_done()
+
+        hull_path, sock_files, sock_info = None, None, None
+        if self.s.crystal_mode:
+            self._stage("hull")
+            try:
+                import trimesh
+                mesh_out = trimesh.load(stl, force="mesh")
+                hull = silhouette.compute_hull(
+                    dense / "images", cams, views, rep.transform, mesh_out, floor_z=rep.floor_z,
+                    log=self.log, progress=self._sub_progress)
+                if hull is not None:
+                    hull_path = stl.parent / "huelle.npz"
+                    hull.save(hull_path)
+            except Exception as e:  # Hülle ist ein Zusatz – Scan bleibt gültig
+                self.log(f"Silhouetten-Hülle übersprungen: {e.__class__.__name__}: {e}")
+                hull = None
+            self._stage_done()
+            self._stage("sockel")
+            try:
+                from . import sockel as sk
+                ss = self.s.sockel or sk.SockelSettings()
+                sock_info = sk.make_sockel(mesh_out, ss, hull=hull, log=self.log)
+                sock_files = sk.export(sock_info, stl.parent)
+            except Exception as e:
+                self.log(f"Sockel konnte nicht automatisch erzeugt werden: {e}")
+            self._stage_done()
         src = ("Maßstabsbogen %s (±%.1f mm)" % (align.fmt.name, align.rms_mm)) if align else (
             "manuelle Angabe" if self.s.target_longest_mm else "kein Maßstab")
         self.log(f"Fertig: {rep.size_mm[0]:.1f} × {rep.size_mm[1]:.1f} × {rep.size_mm[2]:.1f} "
                  f"{'mm' if rep.scaled else 'Einheiten'}")
-        return Result(stl, rep, src)
+        return Result(stl, rep, src, hull_path, sock_files, sock_info)
 
     @staticmethod
     def _newest_ply(folder: Path) -> Path:

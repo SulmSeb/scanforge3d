@@ -11,3 +11,5 @@ mapbox-earcut>=1.0
 networkx>=3.0
 scipy>=1.11
 fast-simplification>=0.1
+manifold3d>=3.0
+rtree>=1.0

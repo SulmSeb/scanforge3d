@@ -1,6 +1,6 @@
 ; Inno-Setup-Skript fuer ScanForge 3D
 #define AppName "ScanForge 3D"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppExe "ScanForge3D.exe"
 
 [Setup]

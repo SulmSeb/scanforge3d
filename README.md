@@ -1,4 +1,4 @@
-# ScanForge 3D – Fotos rein, druckfertige STL raus
+# ScanForge 3D – Fotos rein, druckfertige STL raus (Version 1.1: Kristall-Sockel)
 
 Windows-Programm, das aus Handyfotos (z. B. iPhone) eines Teils ein 3D-Modell erzeugt und es
 direkt druckfertig macht: echte Millimeter, flache Unterseite, aufs Druckbett ausgerichtet.
@@ -15,6 +15,57 @@ Läuft ohne spezielle Grafikkarte auf jedem 64-Bit-Windows-PC (Windows 10/11).
 | **3D-Vorschau** | Ergebnis drehen und zoomen, Maße und Volumen werden angezeigt |
 | **Ohne Bogen nutzbar** | Tisch-Ebene wird automatisch erkannt und entfernt; Maßstab über „längste Kante in mm“ |
 | **Drei Qualitätsstufen** | Schnell (Test), Standard, Hoch (mit Mesh-Feinschliff) |
+| **Kristall-Sockel (neu)** | Aus dem Scan eines Kristalls / einer Mineralstufe entsteht automatisch ein druckfertiger Sockel mit Negativ-Abdruck zum Einkleben – plus eine *Passprobe*, die in wenigen Minuten druckt |
+| **Silhouetten-Hülle (neu)** | Glänzende/durchscheinende Kristalle (Bergkristall, Rauchquarz, Fluorit) werden von der Photogrammetrie zu klein erfasst. Die Umrisse in den Fotos liefern eine Hülle, die nie kleiner ist als der Kristall |
+| **Maßkorrektur (neu)** | Nachgemessene Kontrolllinie des Bogens und/oder Messschieber-Länge des Kristalls korrigieren den Maßstab exakt |
+
+## Kristall-Sockel – warum der erste Sockel zu klein war und was jetzt anders ist
+
+Analyse des ersten Versuchs (Rauchquarz, 93 Fotos, Ordner `Fuß_Mazel`):
+
+1. **Die Auflageseite fehlte im Scan.** Der Kristall lag auf dem Bogen; die Unterseite und die
+   Zone dicht am Papier sind auf keinem Foto zu sehen, dazu schnitt der Bodenschnitt 0,6 mm weg.
+   Projiziert man den Scan zurück in die Fotos, liegt sein Umriss stellenweise 1–2 mm *innerhalb*
+   des echten Kristalls. → Neu: **Silhouetten-Hülle** aus allen Fotos; beim ersten Kristall macht
+   sie die Öffnung in einer Richtung um ca. 2,4 mm größer (17,9 → 20,3 mm inkl. Spiel).
+2. **Kein Spiel.** Ein exaktes Negativ passt nie: FDM-Löcher fallen 0,1–0,3 mm zu klein aus,
+   der Scan rauscht um ±0,25 mm, Kleber braucht Platz. → Neu: einstellbares **Spiel** (Standard
+   0,6 mm pro Seite, 0,3 mm unten).
+3. **Hinterschnitte.** Wird der Kristall nach unten breiter, bleibt er im exakten Abdruck oben
+   hängen. → Neu: Der Hohlraum wird von unten nach oben aufsummiert, der Kristall lässt sich
+   **immer senkrecht einsetzen** (im Test auf dem ganzen Einsetzweg kollisionsfrei geprüft).
+4. **Maßstab.** Restfehler der Marker beim ersten Scan: 1,1 mm (Bogen leicht gewellt, Marker
+   unscharf, weil das iPhone mit ~12 cm Abstand an seiner Naheinstellgrenze war). → Neu:
+   Kontrolllinie eintragen, Kristall mit Messschieber messen, Warnung bei hohem Restfehler.
+
+### Nach der ersten Passprobe (v1.2)
+
+Die erste Passprobe passte, sah aber nicht schön aus: welliger Rand, einseitig 1,5–2 mm Spalt.
+Deshalb:
+- **Kristallflächen glätten** (Standard an): Jede Schicht wird als konvexes Vieleck geformt.
+  Die Öffnung folgt den geraden Kristallflächen statt dem Scan-Rauschen.
+- **Einlasstiefe mit kleinstem Randspalt**: Automatisch wird die Tiefe gewählt, an der der Kristall
+  selbst am breitesten ist. So bleibt an der Oberkante kein Spalt durch eine breitere Basis.
+- **Spiel 0,4 mm** statt 0,6 mm, Silhouetten-Hülle darf höchstens 1,5 mm zugeben (vorher 2 mm).
+- **Passproben-Set**: drei Proben nebeneinander (Spiel −0,2 / ±0 / +0,2 mm, 1/2/3 Nasen am Fuß).
+  Einmal drucken, die beste nehmen, deren Spiel einstellen.
+
+### Ablauf
+
+1. Links „Kontrolllinie gemessen“ eintragen, **Kristall-Modus** angehakt lassen.
+2. Fotografieren (Tipps im Tab *Anleitung*): Abstand ≥ 15–20 cm; das Ende, das in den Sockel
+   kommt, muss rundum sichtbar sein – am besten Kristall **kopfüber mit der Spitze in ein
+   Knetkügelchen** stecken und im Sockel-Tab „Wie fotografiert – kopfüber“ wählen.
+3. Nach dem Scan öffnet sich der Tab **Sockel**: Ausrichtung, Neigung, Einlasstiefe, Spiel,
+   Form (Kontur, rund, oval, Sechseck, quadratisch), Rand, Boden, Podest, Fase, Kippsicherheit.
+   Ein Klick auf *Sockel berechnen* dauert wenige Sekunden.
+4. Erst `sockel_passprobe.stl` drucken (dünne Wand). Passt sie → `sockel.stl` drucken.
+   Zu eng: Spiel +0,2 mm · zu locker: Spiel −0,2 mm.
+5. Ältere Scans: *Kristall-STL laden…* – liegt eine `huelle.npz` daneben, wird sie mitbenutzt.
+
+Ausgabedateien (im Projektordner `ergebnis`): `sockel.stl`, `sockel_passprobe.stl`,
+`sockel_kristall_eingesetzt.stl` (Kristall in Einbaulage, zur Kontrolle im Slicer),
+`huelle.npz` (Silhouetten-Hülle).
 
 ## Arbeitsablauf im Programm
 
@@ -62,10 +113,14 @@ Fotos ─► Prüfung/Vorbereitung ─► COLMAP: Merkmale, Zuordnung, Kamerapos
 | `app/markers.py` | Maßstabsbogen erzeugen, Marker erkennen, triangulieren, ausrichten |
 | `app/meshtools.py` | Nachbearbeitung für den 3D-Druck |
 | `app/imageprep.py` | Foto-Ampel, HEIC, Verkleinern |
+| `app/sockel.py` | Kristall-Sockel: Ausrichtung, Hinterschnitt-freier Hohlraum mit Spiel, Sockelformen, Kippsicherheit, Passprobe |
+| `app/silhouette.py` | Silhouetten-Hülle aus den Fotos |
+| `app/slicing.py` | Schichtweises Rastern von Meshes (Grundlage für den Sockel) |
+| `app/sockel_tab.py` | Tab „Sockel“ in der Oberfläche |
 | `app/colmap_io.py` | COLMAP-Modell einlesen |
 | `tests/` | Synthetische Tests (Marker-Genauigkeit, Mesh, kompletter Ablauf mit Attrappen) |
 
-Tests: `python -m tests.test_core` und (Linux/macOS) `python -m tests.test_pipeline`.
+Tests: `python -m tests.test_core`, `python -m tests.test_sockel` und (Linux/macOS) `python -m tests.test_pipeline`.
 
 ## Grenzen
 

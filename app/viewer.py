@@ -36,6 +36,12 @@ class MeshViewer(QWidget):
             self.view.hide()
 
     def show_mesh(self, mesh):
+        self.show_meshes([(mesh, (0.95, 0.55, 0.2, 1.0))])
+
+    def show_meshes(self, parts):
+        """Mehrere Meshes zeigen: [(mesh, (r, g, b, a)), …] – z. B. Sockel + Kristall."""
+        if not parts:
+            return
         if not self.view:
             self.placeholder.setText("3D-Vorschau nicht verfügbar (OpenGL fehlt).\n"
                                      "Öffne die STL-Datei direkt im Slicer.")
@@ -43,21 +49,26 @@ class MeshViewer(QWidget):
         for it in self.items:
             self.view.removeItem(it)
         self.items = []
-        v = np.asarray(mesh.vertices, dtype=np.float32)
-        f = np.asarray(mesh.faces, dtype=np.int32)
-        size = float(max(mesh.extents)) or 1.0
+        lo = np.min([m.bounds[0] for m, _ in parts], axis=0)
+        hi = np.max([m.bounds[1] for m, _ in parts], axis=0)
+        size = float(max(hi - lo)) or 1.0
         # Druckbett-Raster
         grid = gl.GLGridItem()
         step = 10 ** np.floor(np.log10(size / 2)) if size > 2 else 1
         grid.setSize(size * 3, size * 3)
         grid.setSpacing(step, step)
         grid.setColor((90, 95, 105, 140))
-        item = gl.GLMeshItem(vertexes=v, faces=f, smooth=False, shader="shaded",
-                             color=(0.95, 0.55, 0.2, 1.0), drawEdges=False)
-        for it in (grid, item):
-            self.view.addItem(it)
-            self.items.append(it)
-        c = mesh.bounds.mean(0)
+        self.view.addItem(grid)
+        self.items.append(grid)
+        for m, color in parts:
+            item = gl.GLMeshItem(vertexes=np.asarray(m.vertices, dtype=np.float32),
+                                 faces=np.asarray(m.faces, dtype=np.int32), smooth=False,
+                                 shader="shaded", color=color, drawEdges=False)
+            if color[3] < 1.0:
+                item.setGLOptions("translucent")
+            self.view.addItem(item)
+            self.items.append(item)
+        c = (lo + hi) / 2
         self.view.opts["center"] = pg.Vector(c[0], c[1], c[2])
         self.view.setCameraPosition(distance=size * 2.2, elevation=28, azimuth=40)
         self.placeholder.hide()

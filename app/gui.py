@@ -19,10 +19,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBo
 
 from . import imageprep, markers
 from .pipeline import PRESETS, Cancelled, Pipeline, PipelineError, Settings
+from .sockel_tab import SockelTab
 from .viewer import MeshViewer
 
 APP_NAME = "ScanForge 3D"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 STATUS_COLORS = {"ok": "#3fb950", "warn": "#d29922", "bad": "#f85149", "pending": "#6e7681"}
 
 STYLE = """
@@ -67,6 +68,34 @@ Abhilfe: Scanspray (verfliegt von selbst) oder dünn Trockenshampoo/Puder auftra
 die Funktionsmaße in CAD (z. B. FreeCAD, Fusion) mit dem Messschieber nachkonstruieren.</p>
 <h3>Rückseite / Unterseite</h3>
 <p>Die Standfläche wird automatisch flach abgeschnitten – ideal fürs Druckbett.</p>
+
+<h2>Kristalle &amp; Mineralien – passender Sockel</h2>
+<p>Mit aktivem <b>Kristall-Modus</b> erzeugt das Programm nach dem Scan automatisch einen Sockel
+mit Negativ-Abdruck (Tab <b>Sockel</b>), in den der Kristall eingesetzt und eingeklebt wird.</p>
+<ol>
+<li><b>Bogen prüfen:</b> Die 100-mm-Kontrolllinie nachmessen und den Wert links bei
+„Kontrolllinie gemessen“ eintragen. Schon „An Seite anpassen“ im Druckdialog macht den Bogen
+3–6 % kleiner – das allein sind bei einem 4-cm-Kristall bis zu 2 mm.</li>
+<li><b>Lage beim Fotografieren:</b> Das Ende, das später im Sockel steckt (meist die
+Bruchfläche), muss <i>rundum frei sichtbar</i> sein. Am besten den Kristall <b>kopfüber mit der
+Spitze in ein kleines Knetkügelchen</b> stecken – dann ist die Basis oben und vollständig
+sichtbar. Im Sockel-Tab dann „Wie fotografiert – kopfüber“ wählen. Liegend geht auch, dann ist
+die Auflageseite aber nur über die Silhouetten-Hülle erfasst.</li>
+<li><b>Abstand:</b> mindestens 15–20 cm. Näher dran stellt das iPhone nicht mehr scharf (die
+Marker werden unscharf → Maßstab ungenauer). Lieber etwas mehr Rand im Bild lassen.</li>
+<li><b>Viele flache Fotos</b> von schräg unten-seitlich (Kamera knapp über Tischhöhe) – nur so
+sieht man den Bereich, in dem der Kristall den Bogen berührt.</li>
+<li><b>Glanz und Durchsicht:</b> Bergkristall, Rauchquarz und Fluorit sind schwierig. Das
+Programm berechnet deshalb zusätzlich eine <b>Silhouetten-Hülle</b> aus den Umrissen in den
+Fotos – die ist nie kleiner als der echte Kristall. Ein weißer, gleichmäßig beleuchteter Bogen
+ohne harte Schatten hilft sehr. Wer darf: dünn Scanspray.</li>
+<li><b>Messschieber:</b> Die längste Länge des Kristalls messen und im Sockel-Tab eintragen –
+damit stimmt der Maßstab auf ±0,1 mm.</li>
+<li><b>Passprobe zuerst drucken:</b> Dünnwandiger Abdruck, druckt in wenigen Minuten. Passt sie,
+den Sockel drucken. Zu eng → Spiel +0,2 mm, zu locker → Spiel −0,2 mm.</li>
+</ol>
+<p><b>Spiel (Richtwerte):</b> FDM 0,5–0,8 mm, Resin 0,2–0,4 mm. Kleber: Zweikomponenten- oder
+Sekundenkleber-Gel; für wieder lösbare Montage Museumswachs/Knete statt Kleber.</p>
 """
 
 
@@ -165,7 +194,7 @@ class MainWindow(QMainWindow):
         left = QWidget()
         L = QVBoxLayout(left)
         title = QLabel(f"<span style='font-size:22px;font-weight:bold;color:#f0883e'>{APP_NAME}</span>"
-                       f"<br><span style='color:#8a8f98'>Fotos rein – druckfertige STL raus</span>")
+                       f"<br><span style='color:#8a8f98'>Fotos rein – druckfertige STL raus · Sockel für Kristalle</span>")
         L.addWidget(title)
 
         g_img = QGroupBox("1 · Fotos")
@@ -235,6 +264,21 @@ class MainWindow(QMainWindow):
         self.cut.setValue(0.6)
         self.cut.setToolTip("So viel wird unten abgeschnitten, um Papier/Tisch sauber zu entfernen")
         gs.addWidget(self.cut, 4, 1)
+        gs.addWidget(QLabel("Kontrolllinie gemessen:"), 5, 0)
+        self.ctrl_line = QDoubleSpinBox()
+        self.ctrl_line.setRange(90.0, 110.0)
+        self.ctrl_line.setDecimals(1)
+        self.ctrl_line.setSingleStep(0.1)
+        self.ctrl_line.setValue(100.0)
+        self.ctrl_line.setSuffix(" mm")
+        self.ctrl_line.setToolTip("Die 100-mm-Linie auf dem ausgedruckten Bogen mit Lineal/Messschieber "
+                                  "nachmessen. Weicht sie ab (z. B. 97,0 mm), wird der Maßstab korrigiert.")
+        gs.addWidget(self.ctrl_line, 5, 1)
+        self.crystal = QCheckBox("Kristall-Modus: Silhouetten-Hülle + passenden Sockel erzeugen")
+        self.crystal.setChecked(True)
+        self.crystal.setToolTip("Für Kristalle und Mineralstufen: genauere Außenform aus den Umrissen "
+                                "in den Fotos und automatisch ein Sockel mit Negativ-Abdruck")
+        gs.addWidget(self.crystal, 6, 0, 1, 2)
         L.addWidget(g_set)
         self._sheet_toggled(True)
 
@@ -279,6 +323,8 @@ class MainWindow(QMainWindow):
             r2.addWidget(b)
         P.addLayout(r2)
         tabs.addTab(prev, "3D-Vorschau")
+        self.sockel_tab = SockelTab(log=self._log)
+        tabs.addTab(self.sockel_tab, "Sockel")
         guide = QTextBrowser()
         guide.setHtml(GUIDE)
         tabs.addTab(guide, "Anleitung")
@@ -417,7 +463,10 @@ class MainWindow(QMainWindow):
         ws.mkdir(parents=True, exist_ok=True)
         s = Settings(preset=self.preset.currentText(), use_sheet=self.use_sheet.isChecked(),
                      cut_mm=self.cut.value(),
-                     target_longest_mm=self.longest.value() or None)
+                     target_longest_mm=self.longest.value() or None,
+                     control_line_mm=self.ctrl_line.value(),
+                     crystal_mode=self.crystal.isChecked(),
+                     sockel=self.sockel_tab.settings())
         self.logbox.clear()
         self._log(f"{APP_NAME} {VERSION} – Projekt: {ws}")
         self._thread = QThread()
@@ -484,6 +533,18 @@ class MainWindow(QMainWindow):
         for b in (self.btn_save, self.btn_slicer, self.btn_folder):
             b.setEnabled(True)
         self.tabs.setCurrentIndex(0)
+        if getattr(res, "sockel_info", None) is not None:
+            hull = None
+            if res.hull_path:
+                from .silhouette import VoxelHull
+                try:
+                    hull = VoxelHull.load(res.hull_path)
+                except Exception:
+                    hull = None
+            mesh = trimesh.load(res.stl, force="mesh")
+            self.sockel_tab.set_crystal(mesh, hull, res.stl.parent, result=res.sockel_info,
+                                        source=res.stl.parent.parent.name)
+            self.tabs.setCurrentWidget(self.sockel_tab)
 
     def _failed(self, msg):
         self._finish_ui()
