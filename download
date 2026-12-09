@@ -1,0 +1,9 @@
+.venv/
+build/
+dist/
+Output/
+__pycache__/
+*.pyc
+tools/colmap/
+tools/openmvs/
+vc_redist.x64.exe
