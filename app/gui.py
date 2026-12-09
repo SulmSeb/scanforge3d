@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -12,18 +11,20 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThread, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QSplitter, QTabWidget, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from . import imageprep, markers
 from .pipeline import PRESETS, Cancelled, Pipeline, PipelineError, Settings
-from .sockel_tab import SockelTab
+from . import export as mexport
+from .appsettings import SettingsDialog, open_in_cad, store
+from .sockel_wizard import SockelWizard, _Job
 from .viewer import MeshViewer
 
 APP_NAME = "ScanForge 3D"
-VERSION = "1.1.0"
+VERSION = "1.2.1"
 STATUS_COLORS = {"ok": "#3fb950", "warn": "#d29922", "bad": "#f85149", "pending": "#6e7681"}
 
 STYLE = """
@@ -39,7 +40,7 @@ QPushButton#primary:disabled { background:#5a3a24; color:#aaa; }
 QListWidget, QPlainTextEdit, QTextBrowser { background:#15171b; border:1px solid #30343c; border-radius:6px; }
 QProgressBar { border:1px solid #30343c; border-radius:6px; text-align:center; height:20px; background:#15171b; }
 QProgressBar::chunk { background:#e8772e; border-radius:5px; }
-QComboBox, QDoubleSpinBox { background:#2d3139; border:1px solid #3d424b; border-radius:5px; padding:4px; }
+QComboBox, QDoubleSpinBox, QLineEdit { background:#2d3139; border:1px solid #3d424b; border-radius:5px; padding:4px; }
 QTabWidget::pane { border:none; }
 QTabBar::tab { background:#23262c; padding:8px 16px; border-top-left-radius:6px; border-top-right-radius:6px; }
 QTabBar::tab:selected { background:#2d3139; color:#f0883e; }
@@ -69,9 +70,15 @@ die Funktionsmaße in CAD (z. B. FreeCAD, Fusion) mit dem Messschieber nachkonst
 <h3>Rückseite / Unterseite</h3>
 <p>Die Standfläche wird automatisch flach abgeschnitten – ideal fürs Druckbett.</p>
 
-<h2>Kristalle &amp; Mineralien – passender Sockel</h2>
-<p>Mit aktivem <b>Kristall-Modus</b> erzeugt das Programm nach dem Scan automatisch einen Sockel
-mit Negativ-Abdruck (Tab <b>Sockel</b>), in den der Kristall eingesetzt und eingeklebt wird.</p>
+<h2>Kristalle &amp; Mineralien</h2>
+<p>Nach dem Scan gibt es zwei Wege:</p>
+<ul>
+<li><b>① Nur Modell:</b> Kristall ausgerichtet in echten mm als STL, OBJ, 3MF oder STEP exportieren –
+z. B. um ihn im eigenen CAD-Programm weiterzubearbeiten („Im CAD-Programm öffnen“; welches Programm,
+legst du beim ersten Klick bzw. unter „Einstellungen…“ fest).</li>
+<li><b>② Sockel-Assistent:</b> In sechs Schritten zum passenden Sockel mit Negativ-Abdruck:
+Einsetzseite anklicken, Neigung, Einlasstiefe, Form, Spiel, Berechnen.</li>
+</ul>
 <ol>
 <li><b>Bogen prüfen:</b> Die 100-mm-Kontrolllinie nachmessen und den Wert links bei
 „Kontrolllinie gemessen“ eintragen. Schon „An Seite anpassen“ im Druckdialog macht den Bogen
@@ -79,8 +86,8 @@ mit Negativ-Abdruck (Tab <b>Sockel</b>), in den der Kristall eingesetzt und eing
 <li><b>Lage beim Fotografieren:</b> Das Ende, das später im Sockel steckt (meist die
 Bruchfläche), muss <i>rundum frei sichtbar</i> sein. Am besten den Kristall <b>kopfüber mit der
 Spitze in ein kleines Knetkügelchen</b> stecken – dann ist die Basis oben und vollständig
-sichtbar. Im Sockel-Tab dann „Wie fotografiert – kopfüber“ wählen. Liegend geht auch, dann ist
-die Auflageseite aber nur über die Silhouetten-Hülle erfasst.</li>
+sichtbar. Im Sockel-Assistenten klickst du dann einfach diese Seite an. Liegend geht auch, dann
+ist die Auflageseite aber nur über die Silhouetten-Hülle erfasst.</li>
 <li><b>Abstand:</b> mindestens 15–20 cm. Näher dran stellt das iPhone nicht mehr scharf (die
 Marker werden unscharf → Maßstab ungenauer). Lieber etwas mehr Rand im Bild lassen.</li>
 <li><b>Viele flache Fotos</b> von schräg unten-seitlich (Kamera knapp über Tischhöhe) – nur so
@@ -89,12 +96,12 @@ sieht man den Bereich, in dem der Kristall den Bogen berührt.</li>
 Programm berechnet deshalb zusätzlich eine <b>Silhouetten-Hülle</b> aus den Umrissen in den
 Fotos – die ist nie kleiner als der echte Kristall. Ein weißer, gleichmäßig beleuchteter Bogen
 ohne harte Schatten hilft sehr. Wer darf: dünn Scanspray.</li>
-<li><b>Messschieber:</b> Die längste Länge des Kristalls messen und im Sockel-Tab eintragen –
+<li><b>Messschieber:</b> Die längste Länge des Kristalls messen und im Sockel-Assistenten (Schritt 5) eintragen –
 damit stimmt der Maßstab auf ±0,1 mm.</li>
-<li><b>Passprobe zuerst drucken:</b> Dünnwandiger Abdruck, druckt in wenigen Minuten. Passt sie,
-den Sockel drucken. Zu eng → Spiel +0,2 mm, zu locker → Spiel −0,2 mm.</li>
+<li><b>Passproben-Set zuerst drucken</b> (Schritt 5): drei dünne Proben mit Spiel −0,2 / ±0 / +0,2 mm
+(1/2/3 Nasen am Fuß). Die Probe nehmen, in der der Kristall satt sitzt, und dieses Spiel einstellen.</li>
 </ol>
-<p><b>Spiel (Richtwerte):</b> FDM 0,5–0,8 mm, Resin 0,2–0,4 mm. Kleber: Zweikomponenten- oder
+<p><b>Spiel (Richtwerte):</b> FDM 0,3–0,6 mm, Resin 0,2–0,3 mm. Kleber: Zweikomponenten- oder
 Sekundenkleber-Gel; für wieder lösbare Montage Museumswachs/Knete statt Kleber.</p>
 """
 
@@ -184,8 +191,10 @@ class MainWindow(QMainWindow):
 
     # ----- Aufbau -----
     def _build(self):
+        self.main_tabs = QTabWidget()
+        self.main_tabs.setStyleSheet("QTabBar::tab { font-size:15px; padding:10px 26px; }")
+        self.setCentralWidget(self.main_tabs)
         root = QWidget()
-        self.setCentralWidget(root)
         outer = QHBoxLayout(root)
         split = QSplitter(Qt.Horizontal)
         outer.addWidget(split)
@@ -194,7 +203,7 @@ class MainWindow(QMainWindow):
         left = QWidget()
         L = QVBoxLayout(left)
         title = QLabel(f"<span style='font-size:22px;font-weight:bold;color:#f0883e'>{APP_NAME}</span>"
-                       f"<br><span style='color:#8a8f98'>Fotos rein – druckfertige STL raus · Sockel für Kristalle</span>")
+                       f"<br><span style='color:#8a8f98'>Kristalle scannen · Modell exportieren · passenden Sockel bauen</span>")
         L.addWidget(title)
 
         g_img = QGroupBox("1 · Fotos")
@@ -274,11 +283,12 @@ class MainWindow(QMainWindow):
         self.ctrl_line.setToolTip("Die 100-mm-Linie auf dem ausgedruckten Bogen mit Lineal/Messschieber "
                                   "nachmessen. Weicht sie ab (z. B. 97,0 mm), wird der Maßstab korrigiert.")
         gs.addWidget(self.ctrl_line, 5, 1)
-        self.crystal = QCheckBox("Kristall-Modus: Silhouetten-Hülle + passenden Sockel erzeugen")
-        self.crystal.setChecked(True)
-        self.crystal.setToolTip("Für Kristalle und Mineralstufen: genauere Außenform aus den Umrissen "
-                                "in den Fotos und automatisch ein Sockel mit Negativ-Abdruck")
-        gs.addWidget(self.crystal, 6, 0, 1, 2)
+        self.hull_cb = QCheckBox("Silhouetten-Hülle aus den Fotos berechnen (empfohlen für Kristalle)")
+        self.hull_cb.setChecked(True)
+        self.hull_cb.setToolTip("Glänzende/durchscheinende Kristalle werden von der Photogrammetrie etwas zu "
+                                "klein erfasst. Die Umrisse in den Fotos liefern eine Hülle, die nie kleiner ist "
+                                "als der Kristall – nutzbar beim Export und im Sockel-Assistenten.")
+        gs.addWidget(self.hull_cb, 6, 0, 1, 2)
         L.addWidget(g_set)
         self._sheet_toggled(True)
 
@@ -311,20 +321,8 @@ class MainWindow(QMainWindow):
         self.info.setStyleSheet("font-size:14px; padding:6px;")
         self.info.setWordWrap(True)
         P.addWidget(self.info)
-        r2 = QHBoxLayout()
-        self.btn_save = QPushButton("STL speichern unter…")
-        self.btn_save.clicked.connect(self._save_stl)
-        self.btn_slicer = QPushButton("Im Slicer / 3D-Viewer öffnen")
-        self.btn_slicer.clicked.connect(lambda: self.result and open_path(self.result.stl))
-        self.btn_folder = QPushButton("Projektordner öffnen")
-        self.btn_folder.clicked.connect(lambda: self.result and open_path(self.result.stl.parent))
-        for b in (self.btn_save, self.btn_slicer, self.btn_folder):
-            b.setEnabled(False)
-            r2.addWidget(b)
-        P.addLayout(r2)
-        tabs.addTab(prev, "3D-Vorschau")
-        self.sockel_tab = SockelTab(log=self._log)
-        tabs.addTab(self.sockel_tab, "Sockel")
+        P.addWidget(self._build_export())
+        tabs.addTab(prev, "3D-Vorschau && Export")
         guide = QTextBrowser()
         guide.setHtml(GUIDE)
         tabs.addTab(guide, "Anleitung")
@@ -336,6 +334,179 @@ class MainWindow(QMainWindow):
         self.tabs = tabs
         split.addWidget(tabs)
         split.setSizes([480, 840])
+        self.main_tabs.addTab(root, "① Nur Modell")
+        self.wizard = SockelWizard(log=self._log)
+        self.main_tabs.addTab(self.wizard, "② Sockel-Assistent")
+
+    def _build_export(self) -> QWidget:
+        g = QGroupBox("Modell exportieren (ohne Sockel) – echte mm")
+        G = QGridLayout(g)
+        G.addWidget(QLabel("Name:"), 0, 0)
+        self.exp_name = QLineEdit("kristall")
+        G.addWidget(self.exp_name, 0, 1)
+        G.addWidget(QLabel("Ausrichtung:"), 0, 2)
+        self.exp_orient = QComboBox()
+        for k, v in mexport.ORIENT.items():
+            self.exp_orient.addItem(v, k)
+        G.addWidget(self.exp_orient, 0, 3)
+        fr = QHBoxLayout()
+        self.exp_fmt = {}
+        for k, lbl, on, tip in [("stl", "STL", True, "Für Slicer und fast alle Programme"),
+                                ("obj", "OBJ", False, "Für 3D-/Render-Programme"),
+                                ("3mf", "3MF", True, "Moderner Slicer-Standard, kompakt, mit Einheit mm"),
+                                ("step", "STEP", True, "Für CAD: öffnet als Volumenkörper (facettiert, "
+                                                        "max. 20.000 Flächen)")]:
+            cb = QCheckBox(lbl)
+            cb.setChecked(on)
+            cb.setToolTip(tip)
+            self.exp_fmt[k] = cb
+            fr.addWidget(cb)
+        fr.addStretch(1)
+        G.addWidget(QLabel("Formate:"), 1, 0)
+        G.addLayout(fr, 1, 1, 1, 3)
+        self.exp_hull = QCheckBox("Mit Silhouetten-Hülle ergänzen (max. 1,5 mm, Modell wird neu vernetzt)")
+        self.exp_hull.setToolTip("Ergänzt Stellen, an denen der Scan laut den Foto-Umrissen zu klein ist "
+                                 "(typisch bei glänzenden Kristallen und der Auflageseite).")
+        self.exp_hull.setEnabled(False)
+        G.addWidget(self.exp_hull, 2, 0, 1, 4)
+        row = QHBoxLayout()
+        self.btn_export = QPushButton("Exportieren…")
+        self.btn_export.clicked.connect(lambda: self._export(ask=True))
+        self.btn_cad = QPushButton("Im CAD-Programm öffnen")
+        self.btn_cad.clicked.connect(self._open_cad)
+        self.btn_folder = QPushButton("Ordner öffnen")
+        self.btn_folder.clicked.connect(self._open_folder)
+        b_set = QPushButton("Einstellungen…")
+        b_set.clicked.connect(lambda: SettingsDialog(self).exec())
+        for b in (self.btn_export, self.btn_cad, self.btn_folder):
+            b.setEnabled(False)
+            row.addWidget(b)
+        row.addWidget(b_set)
+        G.addLayout(row, 3, 0, 1, 4)
+        row2 = QHBoxLayout()
+        b_load = QPushButton("Modell laden…")
+        b_load.setToolTip("Einen früheren Scan (modell.stl) laden – eine huelle.npz daneben wird mitbenutzt")
+        b_load.clicked.connect(self._load_model)
+        self.btn_to_wizard = QPushButton("Weiter zum Sockel-Assistenten  ▶")
+        self.btn_to_wizard.setEnabled(False)
+        self.btn_to_wizard.clicked.connect(lambda: self.main_tabs.setCurrentWidget(self.wizard))
+        row2.addWidget(b_load)
+        row2.addStretch(1)
+        row2.addWidget(self.btn_to_wizard)
+        G.addLayout(row2, 4, 0, 1, 4)
+        self.model_mesh = None
+        self.model_hull = None
+        self.model_dir: Path | None = None
+        self.export_files: dict = {}
+        self._exp_busy = False
+        return g
+
+    # ----- Modell / Export -----
+    def set_model(self, mesh, hull, folder: Path, source: str, info: str = ""):
+        self.model_mesh, self.model_hull, self.model_dir = mesh, hull, folder
+        self.export_files = {}
+        self.viewer.show_mesh(mesh)
+        e = mesh.extents
+        self.info.setText(info or f"<b>{source}</b> · {e[0]:.1f} × {e[1]:.1f} × {e[2]:.1f} mm"
+                          + (" · Silhouetten-Hülle vorhanden" if hull is not None else ""))
+        self.exp_hull.setEnabled(hull is not None)
+        self.exp_hull.setChecked(False)
+        self.btn_export.setEnabled(True)
+        self.btn_cad.setEnabled(True)
+        self.btn_folder.setEnabled(True)
+        self.btn_to_wizard.setEnabled(True)
+        self.wizard.set_crystal(mesh, hull, folder / "sockel", source=source)
+
+    def _load_model(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Modell laden", "", "3D-Modelle (*.stl *.obj *.ply *.3mf)")
+        if not f:
+            return
+        import trimesh
+        from .silhouette import VoxelHull
+        try:
+            m = trimesh.load(f, force="mesh")
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Datei konnte nicht gelesen werden: {e}")
+            return
+        p = Path(f)
+        hull = None
+        if (p.parent / "huelle.npz").exists():
+            try:
+                hull = VoxelHull.load(p.parent / "huelle.npz")
+            except Exception:
+                hull = None
+        self.set_model(m, hull, p.parent, p.name)
+
+    def _formats(self) -> list[str]:
+        return [k for k, cb in self.exp_fmt.items() if cb.isChecked()]
+
+    def _export(self, ask: bool, then=None):
+        if self.model_mesh is None or self._exp_busy:
+            return
+        fmts = self._formats()
+        if not fmts:
+            QMessageBox.information(self, APP_NAME, "Bitte mindestens ein Format wählen.")
+            return
+        out = Path(str(store().value("export/dir", "") or (self.model_dir / "export")))
+        if ask:
+            d = QFileDialog.getExistingDirectory(self, "Ordner für den Export wählen", str(out))
+            if not d:
+                return
+            out = Path(d)
+            store().setValue("export/dir", d)
+        name = self.exp_name.text().strip() or "kristall"
+        hull = self.model_hull if (self.exp_hull.isChecked() and self.exp_hull.isEnabled()) else None
+        orient = self.exp_orient.currentData()
+        mesh = self.model_mesh
+        self._exp_busy = True
+        self.btn_export.setEnabled(False)
+        self.btn_export.setText("Exportiere …")
+        msgs = []
+        self._exp_ctx = (out, msgs, then)
+        job = _Job(lambda: mexport.export_model(mesh, out, name, fmts, orient=orient, hull=hull,
+                                                log=msgs.append), 0)
+        # gebundene Methoden: Qt stellt die Ergebnisse sicher im Hauptthread zu
+        job.sig.done.connect(self._export_done, Qt.QueuedConnection)
+        job.sig.failed.connect(self._export_failed, Qt.QueuedConnection)
+        self.pool.start(job)
+
+    def _export_done(self, res, _g):
+        out, msgs, then = self._exp_ctx
+        self._exp_busy = False
+        self.btn_export.setEnabled(True)
+        self.btn_export.setText("Exportieren…")
+        for m in msgs:
+            self._log(m)
+        self.export_files = res.files
+        sz = res.size_mm
+        self.info.setText(f"<b>Exportiert</b> nach {out}: " + ", ".join(p.name for p in res.files.values())
+                          + f"<br>{sz[0]:.1f} × {sz[1]:.1f} × {sz[2]:.1f} mm"
+                          + (" · mit Silhouetten-Hülle" if res.hull_used else ""))
+        if then:
+            then()
+
+    def _export_failed(self, msg, _g):
+        self._exp_busy = False
+        self.btn_export.setEnabled(True)
+        self.btn_export.setText("Exportieren…")
+        QMessageBox.warning(self, APP_NAME, f"Export fehlgeschlagen:\n{msg}")
+
+    def _cad_file(self):
+        for k in ("step", "3mf", "stl", "obj"):
+            if k in self.export_files and self.export_files[k].exists():
+                return self.export_files[k]
+        return None
+
+    def _open_cad(self):
+        f = self._cad_file()
+        if f:
+            open_in_cad(f, self)
+        else:   # noch nicht exportiert: mit den aktuellen Einstellungen in den Projektordner
+            self._export(ask=False, then=lambda: self._cad_file() and open_in_cad(self._cad_file(), self))
+
+    def _open_folder(self):
+        f = self._cad_file()
+        open_path(f.parent if f else (self.model_dir or Path.home()))
 
     # ----- Fotos -----
     def dragEnterEvent(self, e):
@@ -465,8 +636,7 @@ class MainWindow(QMainWindow):
                      cut_mm=self.cut.value(),
                      target_longest_mm=self.longest.value() or None,
                      control_line_mm=self.ctrl_line.value(),
-                     crystal_mode=self.crystal.isChecked(),
-                     sockel=self.sockel_tab.settings())
+                     hull=self.hull_cb.isChecked())
         self.logbox.clear()
         self._log(f"{APP_NAME} {VERSION} – Projekt: {ws}")
         self._thread = QThread()
@@ -522,29 +692,24 @@ class MainWindow(QMainWindow):
         self.bar.setValue(1000)
         self.stage_lbl.setText("<b style='color:#3fb950'>Fertig!</b>")
         import trimesh
-        self.viewer.show_mesh(trimesh.load(res.stl, force="mesh"))
         r = res.report
         unit = "mm" if r.scaled else "(ohne Maßstab)"
         vol = f" · Volumen {r.volume_cm3:.1f} cm³" if r.volume_cm3 else ""
         warn = "" if r.watertight else ("<br><span style='color:#d29922'>Hinweis: Das Modell ist nicht ganz "
                                         "geschlossen – die meisten Slicer reparieren das automatisch.</span>")
-        self.info.setText(f"<b>Größe:</b> {r.size_mm[0]:.1f} × {r.size_mm[1]:.1f} × {r.size_mm[2]:.1f} {unit}"
-                          f"{vol} · {r.faces:,} Dreiecke · Maßstab: {res.scale_source}".replace(",", ".") + warn)
-        for b in (self.btn_save, self.btn_slicer, self.btn_folder):
-            b.setEnabled(True)
+        info = (f"<b>Größe:</b> {r.size_mm[0]:.1f} × {r.size_mm[1]:.1f} × {r.size_mm[2]:.1f} {unit}"
+                f"{vol} · {r.faces:,} Dreiecke · Maßstab: {res.scale_source}".replace(",", ".") + warn
+                + "<br>Jetzt exportieren oder im Reiter <b>② Sockel-Assistent</b> einen Sockel bauen.")
+        hull = None
+        if res.hull_path:
+            from .silhouette import VoxelHull
+            try:
+                hull = VoxelHull.load(res.hull_path)
+            except Exception:
+                hull = None
+        self.set_model(trimesh.load(res.stl, force="mesh"), hull, res.stl.parent,
+                       res.stl.parent.parent.name, info=info)
         self.tabs.setCurrentIndex(0)
-        if getattr(res, "sockel_info", None) is not None:
-            hull = None
-            if res.hull_path:
-                from .silhouette import VoxelHull
-                try:
-                    hull = VoxelHull.load(res.hull_path)
-                except Exception:
-                    hull = None
-            mesh = trimesh.load(res.stl, force="mesh")
-            self.sockel_tab.set_crystal(mesh, hull, res.stl.parent, result=res.sockel_info,
-                                        source=res.stl.parent.parent.name)
-            self.tabs.setCurrentWidget(self.sockel_tab)
 
     def _failed(self, msg):
         self._finish_ui()
@@ -552,13 +717,6 @@ class MainWindow(QMainWindow):
         self._log("FEHLER: " + msg)
         if msg != "Abgebrochen.":
             QMessageBox.warning(self, APP_NAME, msg + "\n\nDetails im Tab „Protokoll“. Tipps im Tab „Anleitung“.")
-
-    def _save_stl(self):
-        if not self.result:
-            return
-        f, _ = QFileDialog.getSaveFileName(self, "STL speichern", str(Path.home() / "scan.stl"), "STL (*.stl)")
-        if f:
-            shutil.copy(self.result.stl, f)
 
     def closeEvent(self, e):
         if self.worker and self.btn_cancel.isEnabled():

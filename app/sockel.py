@@ -77,6 +77,10 @@ class SockelSettings:
     hull_max_expand_mm: float = 1.5  # Hülle darf das Mesh höchstens so weit vergrößern
     smooth: bool = True              # Kristallflächen glätten: jede Schicht als konvexes Vieleck
     true_length_mm: float | None = None   # mit Messschieber gemessene längste Länge
+    # Einsetzseite: Richtung (im Modell), die im Sockel nach UNTEN zeigt. Gesetzt vom
+    # Sockel-Assistenten (angeklickt oder aus den Vorschlägen). Hat Vorrang vor `orientation`.
+    down: tuple | None = None
+    preview: bool = False            # schnelle, gröbere Berechnung für die Live-Vorschau
 
 
 @dataclass
@@ -123,7 +127,9 @@ def _surface_points(m: trimesh.Trimesh, n: int = 30000) -> np.ndarray:
 def orientation_matrix(m: trimesh.Trimesh, s: SockelSettings) -> np.ndarray:
     """4x4-Matrix: Modell -> Einbaulage (ohne Verschiebung)."""
     T = np.eye(4)
-    if s.orientation in ("auto", "auto_flip"):
+    if s.down is not None:
+        T = _align_vec(np.asarray(s.down, float), np.array([0, 0, -1.0]))
+    elif s.orientation in ("auto", "auto_flip"):
         pts = _surface_points(m)
         c = pts.mean(0)
         w, V = np.linalg.eigh(np.cov((pts - c).T))
@@ -219,6 +225,125 @@ def _best_rim_depth(m, depth0: float, height: float, r: Raster, s: "SockelSettin
         log(f"Einlasstiefe {depth0:.1f} → {best:.1f} mm angepasst (kleinerer Spalt an der Oberkante)")
         return best
     return depth0
+
+
+# ------------------------------------------------------- Helfer für den Assistenten
+def _unit(v):
+    v = np.asarray(v, float)
+    return v / (np.linalg.norm(v) or 1.0)
+
+
+def _angle(a, b) -> float:
+    return float(np.degrees(np.arccos(np.clip(_unit(a) @ _unit(b), -1, 1))))
+
+
+def side_proposals(m: trimesh.Trimesh) -> list[tuple[str, np.ndarray]]:
+    """3–4 Vorschläge für die Einsetzseite (Richtung, die nach unten zeigt).
+
+    Längsachse (breites und schmales Ende), größte ebene Fläche (oft die Bruchfläche)
+    und die Unterseite beim Fotografieren. Doppelte Richtungen (< 25°) entfallen."""
+    pts = _surface_points(m, 20000)
+    c = pts.mean(0)
+    w, V = np.linalg.eigh(np.cov((pts - c).T))
+    axis = V[:, -1]
+    t = (pts - c) @ axis
+    L = t.max() - t.min()
+
+    def end_area(sel):
+        q = pts[sel] - c
+        if len(q) < 5:
+            return 0.0
+        return MultiPoint(np.column_stack([q @ V[:, 0], q @ V[:, 1]])).convex_hull.area
+
+    a_lo = end_area(t < t.min() + 0.15 * L)
+    a_hi = end_area(t > t.max() - 0.15 * L)
+    wide = -axis if a_lo >= a_hi else axis           # breites Ende (Richtung vom Zentrum weg)
+    cand = [("Breites Ende der Längsachse (meist die Bruchfläche)", wide),
+            ("Schmales Ende der Längsachse", -wide)]
+    # größte ebene Fläche: Flächennormalen (flächengewichtet) um Kandidatenrichtungen sammeln
+    n = m.face_normals
+    a = m.area_faces
+    k = 600
+    i = np.arange(k) + 0.5
+    phi = np.arccos(1 - 2 * i / k)
+    th = np.pi * (1 + 5 ** 0.5) * i
+    dirs = np.column_stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)])
+    score = ((n @ dirs.T) > np.cos(np.radians(12))).T.astype(float) @ a
+    order = np.argsort(-score)
+    for j in order[:40]:
+        d = dirs[j]
+        if all(_angle(d, v) > 30 for _, v in cand):
+            sel = (n @ d) > np.cos(np.radians(12))
+            d = _unit((n[sel] * a[sel, None]).sum(0))
+            cand.append((f"Größte ebene Fläche (ca. {score[j]:.0f} mm²)", d))
+            break
+    cand.append(("Unterseite beim Fotografieren", np.array([0, 0, -1.0])))
+    out = []
+    for lbl, v in cand:
+        if all(_angle(v, u) > 25 for _, u in out):
+            out.append((lbl, _unit(v)))
+    return out[:4]
+
+
+def pick_down(m: trimesh.Trimesh, point, radius: float | None = None) -> np.ndarray:
+    """Angeklickter Punkt → Einsetzrichtung: gemittelte Außennormale in der Umgebung."""
+    point = np.asarray(point, float)
+    radius = radius or max(2.0, 0.08 * float(max(m.extents)))
+    ctr = m.triangles_center
+    sel = np.linalg.norm(ctr - point, axis=1) < radius
+    if sel.sum() < 3:
+        sel = np.argsort(np.linalg.norm(ctr - point, axis=1))[:20]
+    v = (m.face_normals[sel] * m.area_faces[sel, None]).sum(0)
+    if np.linalg.norm(v) < 1e-9:
+        v = point - m.centroid
+    return _unit(v)
+
+
+def oriented(crystal: trimesh.Trimesh, s: "SockelSettings") -> tuple[trimesh.Trimesh, np.ndarray]:
+    """Kristall in Einbaulage (tiefster Punkt auf z = 0) und die Gesamtmatrix dazu."""
+    m = crystal.copy()
+    k = 1.0
+    if s.true_length_mm:
+        k = s.true_length_mm / float(max(m.extents))
+    T = orientation_matrix(m, s) @ np.diag([k, k, k, 1.0])
+    m.apply_transform(T)
+    sh = trimesh.transformations.translation_matrix([0, 0, -m.bounds[0][2]])
+    m.apply_transform(sh)
+    return m, sh @ T
+
+
+@dataclass
+class DepthProfile:
+    zs: np.ndarray             # Höhe ab tiefstem Punkt (mm)
+    rim_gap_mm: np.ndarray     # zusätzlicher mittlerer Randspalt durch Hinterschnitt (mm)
+    best_mm: float             # Einlasstiefe mit kleinstem Randspalt (im sinnvollen Bereich)
+    auto_mm: float             # Starttiefe nach Kristallgröße
+    height: float
+
+    def gap_at(self, z: float) -> float:
+        return float(np.interp(z, self.zs, self.rim_gap_mm))
+
+
+def depth_profile(m_or: trimesh.Trimesh, s: "SockelSettings") -> DepthProfile:
+    """Für den Schieberegler „Einlasstiefe“: Randspalt in Abhängigkeit von der Tiefe.
+    m_or: Kristall in Einbaulage (aus `oriented`)."""
+    height = float(m_or.extents[2])
+    r = Raster.around(m_or.bounds[0][:2], m_or.bounds[1][:2], 0.2, margin=1.0)
+    zs = np.arange(0.25, min(height * 0.6, 40.0), 0.25)
+    mk, _ = slice_mesh(m_or, zs, r)
+    if s.smooth:
+        mk = np.array([_convex(k) for k in mk])
+    areas = mk.reshape(len(zs), -1).sum(1) * 0.04
+    cum = np.logical_or.accumulate(mk, axis=0)
+    a_cum = cum.reshape(len(zs), -1).sum(1) * 0.04
+    peri = np.array([sum(cv2.arcLength(c, True) for c in
+                         cv2.findContours(k.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0])
+                     for k in mk]) * 0.2
+    gap = (a_cum - areas) / np.maximum(peri, 1e-6)
+    auto = float(min(auto_depth(zs, areas, height), height - 0.5))
+    best = _best_rim_depth(m_or, auto, height, Raster.around(m_or.bounds[0][:2], m_or.bounds[1][:2],
+                                                             0.1, margin=1.0), s, lambda *_: None)
+    return DepthProfile(zs, gap, float(best), auto, height)
 
 
 # ------------------------------------------------------------------ Geometrie
@@ -344,6 +469,9 @@ def make_sockel(crystal: trimesh.Trimesh, s: SockelSettings, hull=None, log=prin
     if not MANIFOLD_OK:
         raise RuntimeError("Paket manifold3d fehlt (pip install manifold3d)")
     notes = []
+    if s.preview:
+        from dataclasses import replace as _rep
+        s = _rep(s, px_mm=max(s.px_mm, 0.2), layer_mm=max(s.layer_mm, 0.4))
     m = crystal.copy()
     scale = 1.0
     if s.true_length_mm:
@@ -457,12 +585,15 @@ def make_sockel(crystal: trimesh.Trimesh, s: SockelSettings, hull=None, log=prin
     sock = to_trimesh(body - cavity)
 
     # Passprobe: 1,2 mm Wand um den Hohlraum, 0,8 mm Boden – druckt in wenigen Minuten
-    wall_px = 1.2 / s.px_mm
-    outer = [grow(c, wall_px) for c in cav]
-    shell_out = _bands(outer, z_lo, H, r) + Manifold.extrude(_cs(r.contours_mm(outer[0])), 0.8).translate(
-        (0, 0, z_lo[0] - 0.8))
-    probe = to_trimesh(shell_out - cavity)
-    probe.apply_translation([0, 0, -probe.bounds[0][2]])
+    if s.preview:
+        probe = trimesh.Trimesh()
+    else:
+        wall_px = 1.2 / s.px_mm
+        outer = [grow(c, wall_px) for c in cav]
+        shell_out = _bands(outer, z_lo, H, r) + Manifold.extrude(_cs(r.contours_mm(outer[0])), 0.8).translate(
+            (0, 0, z_lo[0] - 0.8))
+        probe = to_trimesh(shell_out - cavity)
+        probe.apply_translation([0, 0, -probe.bounds[0][2]])
 
     kr = m.copy()
     kr.apply_translation([0, 0, base_z])

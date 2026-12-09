@@ -30,7 +30,6 @@ STAGES = [  # (Schlüssel, Anzeigename, Gewicht für den Fortschrittsbalken)
     ("refine", "Feinschliff", 0),
     ("post", "Druckfertig machen", 8),
     ("hull", "Kristall-Umriss aus den Fotos", 0),
-    ("sockel", "Sockel erzeugen", 0),
 ]
 
 
@@ -98,8 +97,7 @@ class Settings:
     cut_mm: float = 0.6
     target_longest_mm: float | None = None   # nur ohne Maßstabsbogen
     control_line_mm: float = 100.0           # nachgemessene Kontrolllinie des Bogens
-    crystal_mode: bool = True                # Kristall/Mineral: Silhouetten-Hülle + Sockel
-    sockel: object | None = None             # SockelSettings (None = Standard)
+    hull: bool = True                        # Silhouetten-Hülle aus den Fotos berechnen
 
 
 @dataclass
@@ -108,8 +106,6 @@ class Result:
     report: meshtools.MeshReport
     scale_source: str
     hull_path: Path | None = None
-    sockel_files: dict | None = None
-    sockel_info: object | None = None
 
 
 class Pipeline:
@@ -125,8 +121,8 @@ class Pipeline:
         self._total_weight = sum(w for k, _, w in STAGES if k != "refine")
         if PRESETS[settings.preset]["refine"]:
             self._total_weight += 10
-        if settings.crystal_mode:
-            self._total_weight += 12
+        if settings.hull:
+            self._total_weight += 9
 
     # ---------- Hilfsfunktionen ----------
     def cancel(self):
@@ -140,7 +136,7 @@ class Pipeline:
         name = dict((k, n) for k, n, _ in STAGES)[key]
         self.on_stage(key, name)
         self.log(f"\n=== {name} ===")
-        self._cur_weight = dict((k, w) for k, _, w in STAGES)[key] or {"hull": 9, "sockel": 3}.get(key, 10)
+        self._cur_weight = dict((k, w) for k, _, w in STAGES)[key] or {"hull": 9}.get(key, 10)
         self.on_progress(self._done_weight / self._total_weight)
 
     def _stage_done(self):
@@ -261,7 +257,7 @@ class Pipeline:
                 if align.rms_mm > 0.8:
                     self.log(f"Hinweis: Marker-Restfehler {align.rms_mm:.2f} mm ist erhöht (Bogen gewellt oder "
                              "Marker unscharf). Für Sockel: Kristall mit Messschieber nachmessen und im "
-                             "Sockel-Tab eintragen.")
+                             "Sockel-Assistenten (Schritt 5) eintragen.")
         self._stage_done()
 
         self._stage("densify")
@@ -295,8 +291,8 @@ class Pipeline:
             log=self.log)
         self._stage_done()
 
-        hull_path, sock_files, sock_info = None, None, None
-        if self.s.crystal_mode:
+        hull_path = None
+        if self.s.hull:
             self._stage("hull")
             try:
                 import trimesh
@@ -311,20 +307,11 @@ class Pipeline:
                 self.log(f"Silhouetten-Hülle übersprungen: {e.__class__.__name__}: {e}")
                 hull = None
             self._stage_done()
-            self._stage("sockel")
-            try:
-                from . import sockel as sk
-                ss = self.s.sockel or sk.SockelSettings()
-                sock_info = sk.make_sockel(mesh_out, ss, hull=hull, log=self.log)
-                sock_files = sk.export(sock_info, stl.parent)
-            except Exception as e:
-                self.log(f"Sockel konnte nicht automatisch erzeugt werden: {e}")
-            self._stage_done()
         src = ("Maßstabsbogen %s (±%.1f mm)" % (align.fmt.name, align.rms_mm)) if align else (
             "manuelle Angabe" if self.s.target_longest_mm else "kein Maßstab")
         self.log(f"Fertig: {rep.size_mm[0]:.1f} × {rep.size_mm[1]:.1f} × {rep.size_mm[2]:.1f} "
                  f"{'mm' if rep.scaled else 'Einheiten'}")
-        return Result(stl, rep, src, hull_path, sock_files, sock_info)
+        return Result(stl, rep, src, hull_path)
 
     @staticmethod
     def _newest_ply(folder: Path) -> Path:

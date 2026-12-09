@@ -99,18 +99,15 @@ def main():
     print("Aufrufe:", order)
     assert order == ["feature_extractor", "exhaustive_matcher", "mapper", "image_undistorter",
                      "model_converter", "InterfaceCOLMAP", "DensifyPointCloud", "ReconstructMesh"]
-    assert res.sockel_files and res.sockel_files["sockel"].exists(), "Sockel fehlt"
-    assert res.sockel_info.sockel.is_watertight
-    print("Sockel:", [round(x, 1) for x in res.sockel_info.size_mm])
 
     # Kontrolllinie nur 98 mm lang gedruckt -> alles 2 % kleiner
     open(calls, "w").close()
     pipe = pipeline.Pipeline(checks, tmp / "ws2", pipeline.Settings(preset="Schnell", control_line_mm=98.0,
-                                                                     crystal_mode=False), log=lambda s: None)
+                                                                     hull=False), log=lambda s: None)
     res2 = pipe.run()
     print("Kontrolllinie 98 mm:", [round(x, 2) for x in res2.report.size_mm])
     assert abs(res2.report.size_mm[0] - res.report.size_mm[0] * 0.98) < 0.15
-    assert res2.sockel_files is None
+    assert res2.hull_path is None
     print("PIPELINE-TEST OK")
 
 

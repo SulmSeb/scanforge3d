@@ -23,8 +23,10 @@ python tools\download_tools.py || goto :err
 echo [4/5] Programm bauen (PyInstaller) ...
 pyinstaller --noconfirm --clean --windowed --name ScanForge3D ^
   --icon assets\icon.ico --add-data "assets;assets" ^
-  --collect-submodules pyqtgraph --collect-data trimesh --collect-all manifold3d ^
+  --collect-submodules pyqtgraph --collect-data trimesh --collect-all manifold3d --paths . --collect-submodules app ^
   main.py || goto :err
+start "" /wait dist\ScanForge3D\ScanForge3D.exe --selftest
+if errorlevel 1 (echo Selbsttest der .exe fehlgeschlagen & goto :err)
 xcopy /e /i /y /q tools\colmap dist\ScanForge3D\tools\colmap >nul
 xcopy /e /i /y /q tools\openmvs dist\ScanForge3D\tools\openmvs >nul
 
