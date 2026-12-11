@@ -28,11 +28,11 @@ from .viewer import MeshViewer
 
 STEPS = ["Einsetzseite", "Neigung & Drehung", "Einlasstiefe", "Form & Maße", "Spiel & Passprobe",
          "Berechnen & Export"]
-C_CRYSTAL = (0.62, 0.66, 0.75, 1.0)
-C_CRYSTAL_T = (0.62, 0.66, 0.75, 0.5)
-C_SOCKEL = (0.95, 0.55, 0.2, 1.0)
-C_ARROW = (0.25, 0.85, 0.45, 1.0)
-C_PLANE = (0.95, 0.55, 0.2, 0.35)
+C_CRYSTAL = (0.42, 0.50, 0.66, 1.0)     # Stahlblau – kräftig genug vor hellem Hintergrund
+C_CRYSTAL_T = (0.30, 0.40, 0.60, 0.55)
+C_SOCKEL = (0.93, 0.50, 0.15, 1.0)
+C_ARROW = (0.05, 0.62, 0.25, 1.0)
+C_PLANE = (0.93, 0.50, 0.15, 0.35)
 
 
 def spin(lo, hi, val, step=0.1, dec=1, suffix=" mm", special=None, tip=""):
@@ -497,7 +497,7 @@ class SockelWizard(QWidget):
             c = m.bounds.mean(0)
             L = float(max(m.extents)) * 0.75
             arrows = [(c, self.down * L, C_ARROW)] if self.down is not None else []
-            pts = [(self.click_pt, (1.0, 0.3, 0.3, 1.0))] if self.click_pt is not None else []
+            pts = [(self.click_pt, (0.85, 0.1, 0.1, 1.0))] if self.click_pt is not None else []
             self.viewer.show_meshes([(m, C_CRYSTAL)], arrows=arrows, points=pts, keep_camera=not new_camera,
                                     grid=False)
             self.info.setText("Grüner Pfeil = Richtung, die im Sockel nach unten zeigt. "

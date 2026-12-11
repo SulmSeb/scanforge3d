@@ -16,9 +16,14 @@ def selftest() -> int:
                 "scanforge3d.export", "scanforge3d.silhouette", "scanforge3d.slicing", "scanforge3d.appsettings",
                 "scanforge3d.viewer", "manifold3d", "trimesh", "cv2", "scipy.ndimage"):
         importlib.import_module(mod)
-    from manifold3d import Manifold
-    assert Manifold.cube((1, 1, 1)).volume() > 0.99
-    return 0
+    import trimesh
+    from scanforge3d import sockel
+    if not sockel.MANIFOLD_OK:
+        print("manifold3d:", sockel.MANIFOLD_ERROR)
+        return 2
+    r = sockel.make_sockel(trimesh.creation.box(extents=(10, 8, 20)), sockel.SockelSettings(preview=True),
+                           log=lambda *_: None)
+    return 0 if r.sockel.is_watertight else 3
 
 
 if __name__ == "__main__":

@@ -35,11 +35,26 @@ from shapely import affinity
 
 from .slicing import Raster, grow, slice_mesh
 
+MANIFOLD_ERROR = ""
 try:
-    from manifold3d import CrossSection, FillRule, JoinType, Manifold, OpType
+    from manifold3d import CrossSection, JoinType, Manifold, OpType
     MANIFOLD_OK = True
-except Exception:  # pragma: no cover
+except Exception as _e:  # pragma: no cover
     MANIFOLD_OK = False
+    MANIFOLD_ERROR = f"{_e.__class__.__name__}: {_e}"
+
+try:   # manifold3d 2.x/3.x
+    from manifold3d import FillRule as _FillRule
+except Exception:   # manifold3d 4.x: Füllregel als eigene Fabrikmethode CrossSection.even_odd
+    _FillRule = None
+
+
+def _even_odd(rings) -> "CrossSection":
+    """CrossSection nach Gerade-Ungerade-Regel – läuft mit manifold3d 3.x und 4.x."""
+    rings = [np.ascontiguousarray(p, dtype=np.float64) for p in rings]
+    if _FillRule is not None:
+        return CrossSection(rings, _FillRule.EvenOdd)
+    return CrossSection.even_odd(rings)
 
 SHAPES = {
     "kontur": "Kontur (folgt dem Kristall)",
@@ -389,7 +404,7 @@ def _cs(polys) -> "CrossSection":
         rings = [np.asarray(polys.exterior.coords)[:-1]] + [np.asarray(i.coords)[:-1] for i in polys.interiors]
     else:
         rings = polys
-    return CrossSection([np.ascontiguousarray(p, dtype=np.float64) for p in rings], FillRule.EvenOdd)
+    return _even_odd(rings)
 
 
 def _body(outline: Polygon, height: float, chamfer: float) -> "Manifold":
@@ -467,7 +482,7 @@ def make_sockel(crystal: trimesh.Trimesh, s: SockelSettings, hull=None, log=prin
     """crystal: Kristall-Mesh in mm (z. B. modell.stl). hull: optionale Silhouetten-Hülle
     (Objekt mit .contains(points) im selben Koordinatensystem wie crystal)."""
     if not MANIFOLD_OK:
-        raise RuntimeError("Paket manifold3d fehlt (pip install manifold3d)")
+        raise RuntimeError(f"Geometrie-Paket manifold3d lässt sich nicht laden ({MANIFOLD_ERROR})")
     notes = []
     if s.preview:
         from dataclasses import replace as _rep

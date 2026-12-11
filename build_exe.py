@@ -47,7 +47,22 @@ def precheck(mods: list[str]):
             where = Path(mod.__file__).resolve().parent
             if where != (ROOT / PKG).resolve():
                 fail(f"'{PKG}' wird aus {where} geladen statt aus {ROOT / PKG}.")
-    print(f"Vorab-Prüfung ok: {len(mods)} Module von {ROOT / PKG}")
+    # Funktionsprobe: einen kleinen Sockel rechnen (fängt z. B. geänderte manifold3d-Versionen ab)
+    try:
+        import trimesh
+        from scanforge3d import sockel
+        if not sockel.MANIFOLD_OK:
+            fail(f"manifold3d lässt sich nicht laden: {sockel.MANIFOLD_ERROR}")
+        r = sockel.make_sockel(trimesh.creation.box(extents=(10, 8, 20)), sockel.SockelSettings(preview=True),
+                               log=lambda *_: None)
+        assert r.sockel.is_watertight
+    except SystemExit:
+        raise
+    except Exception as e:
+        fail(f"Sockel-Probeberechnung fehlgeschlagen: {e.__class__.__name__}: {e}")
+    import manifold3d
+    print(f"Vorab-Prüfung ok: {len(mods)} Module von {ROOT / PKG}, Sockel-Probe ok "
+          f"(manifold3d {getattr(manifold3d, '__version__', '')})")
 
 
 def build(mods: list[str]):

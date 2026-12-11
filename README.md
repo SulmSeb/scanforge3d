@@ -1,4 +1,4 @@
-# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.3)
+# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.5)
 
 Windows-Programm, das aus Handyfotos (z. B. iPhone) eines Teils ein 3D-Modell erzeugt und es
 direkt druckfertig macht: echte Millimeter, flache Unterseite, aufs Druckbett ausgerichtet.
@@ -123,6 +123,9 @@ Eine `.exe` kann nur auf Windows gebaut werden. Dafür gibt es zwei Wege:
 Beide Wege bauen über `tools/build_exe.py`: Vorher wird geprüft, ob sich alle Programmteile aus
 diesem Ordner laden lassen, nachher, ob jedes Modul wirklich in der `ScanForge3D.exe` steckt. Fehlt
 etwas, bricht der Build mit einer klaren Meldung ab, statt eine kaputte Setup.exe zu erzeugen.
+Dazu rechnet die Vorab-Prüfung einen kleinen Probe-Sockel – so fällt sofort auf, wenn sich eine
+Bibliothek (z. B. manifold3d 4.0 im Dezember 2026) inkompatibel geändert hat. ScanForge läuft mit
+manifold3d 3.x und 4.x.
 (Das Programmpaket heißt seit 1.2.2 `scanforge3d` statt `app` – ein so allgemeiner Name kann von
 anderen Paketen verdeckt werden.)
 

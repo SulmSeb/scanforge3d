@@ -17,6 +17,55 @@ except Exception:  # pragma: no cover
     GL_OK = False
 
 
+BG = (226, 230, 236)            # heller Hintergrund: dunkle Flächen heben sich besser ab
+GRID = (150, 156, 168, 160)
+
+_SHADER = None
+
+
+def soft_shader():
+    """Weiche Beleuchtung für helle Vorschau: Licht von vorn (Kamera) + seitliches Fülllicht,
+    beidseitig und mit viel Grundhelligkeit – keine fast schwarzen Flächen mehr."""
+    global _SHADER
+    if _SHADER is None:
+        from pyqtgraph.opengl import shaders as sh
+        try:
+            _SHADER = sh.ShaderProgram("scanforge_soft", [
+                sh.VertexShader("""
+                    uniform mat4 u_mvp;
+                    uniform mat3 u_normal;
+                    attribute vec4 a_position;
+                    attribute vec3 a_normal;
+                    attribute vec4 a_color;
+                    varying vec4 v_color;
+                    varying vec3 v_normal;
+                    void main() {
+                        v_normal = normalize(u_normal * a_normal);
+                        v_color = a_color;
+                        gl_Position = u_mvp * a_position;
+                    }
+                """),
+                sh.FragmentShader("""
+                    #ifdef GL_ES
+                    precision mediump float;
+                    #endif
+                    varying vec4 v_color;
+                    varying vec3 v_normal;
+                    void main() {
+                        vec3 n = normalize(v_normal);
+                        float key = abs(dot(n, normalize(vec3(0.35, 0.45, 1.0))));
+                        float fill = max(dot(n, normalize(vec3(-0.7, 0.25, 0.35))), 0.0);
+                        float rim = max(dot(n, normalize(vec3(0.2, -0.8, 0.3))), 0.0);
+                        float l = 0.42 + 0.50 * key + 0.18 * fill + 0.10 * rim;
+                        gl_FragColor = vec4(min(v_color.rgb * l, vec3(1.0)), v_color.a);
+                    }
+                """),
+            ])
+        except Exception:
+            _SHADER = "shaded"     # ältere pyqtgraph-Version: Standard-Schattierung
+    return _SHADER
+
+
 if GL_OK:
     class _PickView(gl.GLViewWidget):
         """GLViewWidget, das einen kurzen Klick (ohne Ziehen) als Strahl meldet."""
@@ -76,7 +125,7 @@ class MeshViewer(QWidget):
         if GL_OK:
             try:
                 self.view = _PickView()
-                self.view.setBackgroundColor((32, 34, 40))
+                self.view.setBackgroundColor(BG)
                 self.view.setCameraPosition(distance=200, elevation=25, azimuth=45)
                 if pickable:
                     self.view.clicked_ray.connect(self.picked.emit)
@@ -116,13 +165,13 @@ class MeshViewer(QWidget):
             step = 10 ** np.floor(np.log10(size / 2)) if size > 2 else 1
             g.setSize(size * 3, size * 3)
             g.setSpacing(step, step)
-            g.setColor((90, 95, 105, 140))
+            g.setColor(GRID)
             g.translate(c[0], c[1], lo[2])
             self._add(g)
         for m, color in parts:
             item = gl.GLMeshItem(vertexes=np.asarray(m.vertices, dtype=np.float32),
                                  faces=np.asarray(m.faces, dtype=np.int32), smooth=False,
-                                 shader="shaded", color=color, drawEdges=False)
+                                 shader=soft_shader(), color=color, drawEdges=False)
             if color[3] < 1.0:
                 item.setGLOptions("translucent")
             self._add(item)
@@ -145,7 +194,7 @@ class MeshViewer(QWidget):
             # Pfeilspitze als kleiner Kegel
             L = np.linalg.norm(vec) or 1.0
             md = gl.MeshData.cylinder(rows=1, cols=16, radius=[L * 0.12, 0.0], length=L * 0.3)
-            cone = gl.GLMeshItem(meshdata=md, smooth=True, color=color, shader="shaded")
+            cone = gl.GLMeshItem(meshdata=md, smooth=True, color=color, shader=soft_shader())
             d = vec / L
             ax = np.cross([0, 0, 1.0], d)
             ang = np.degrees(np.arccos(np.clip(d[2], -1, 1)))

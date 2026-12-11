@@ -91,7 +91,8 @@ def test_socket():
     # Maßkorrektur: Kristall in Wahrheit 3 % größer
     L = float(max(c.extents))
     r2 = sockel.make_sockel(c, sockel.SockelSettings(true_length_mm=L * 1.03), log=lambda *_: None)
-    assert abs(max(r2.kristall.extents) - L * 1.03) < 0.05, "Maßkorrektur falsch"
+    assert abs(r2.scale_factor - 1.03) < 1e-9, "Maßkorrektur falsch"
+    assert abs(r2.kristall.volume / c.volume - 1.03 ** 3) < 1e-3, "Kristall nicht korrekt skaliert"
     assert r2.opening_mm[0] > res.opening_mm[0] + 0.3
     assert r2.passprobe.is_watertight
 
