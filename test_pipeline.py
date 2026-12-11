@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from app import imageprep, pipeline
+from scanforge3d import imageprep, pipeline
 from tests.test_core import make_dataset
 
 FAKE_COLMAP = r'''#!{py}

@@ -1,4 +1,4 @@
-# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.1)
+# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.2)
 
 Windows-Programm, das aus Handyfotos (z. B. iPhone) eines Teils ein 3D-Modell erzeugt und es
 direkt druckfertig macht: echte Millimeter, flache Unterseite, aufs Druckbett ausgerichtet.
@@ -120,9 +120,11 @@ Eine `.exe` kann nur auf Windows gebaut werden. Dafür gibt es zwei Wege:
 2. [Inno Setup 6](https://jrsoftware.org/isdl.php) installieren.
 3. `build.bat` doppelklicken. Am Ende liegt die Datei in `Output\ScanForge3D_Setup.exe`.
 
-Beide Wege prüfen am Ende mit `ScanForge3D.exe --selftest`, ob alle Programmteile in der .exe
-stecken – fehlt etwas, bricht der Build mit einer klaren Meldung ab, statt eine kaputte Setup.exe
-zu erzeugen.
+Beide Wege bauen über `tools/build_exe.py`: Vorher wird geprüft, ob sich alle Programmteile aus
+diesem Ordner laden lassen, nachher, ob jedes Modul wirklich in der `ScanForge3D.exe` steckt. Fehlt
+etwas, bricht der Build mit einer klaren Meldung ab, statt eine kaputte Setup.exe zu erzeugen.
+(Das Programmpaket heißt seit 1.2.2 `scanforge3d` statt `app` – ein so allgemeiner Name kann von
+anderen Paketen verdeckt werden.)
 
 Zum Ausprobieren ohne Installer: `pip install -r requirements.txt`, `python tools/download_tools.py`, `python main.py`.
 
@@ -141,19 +143,19 @@ Fotos ─► Prüfung/Vorbereitung ─► COLMAP: Merkmale, Zuordnung, Kamerapos
 
 | Datei | Inhalt |
 |---|---|
-| `app/gui.py` | Oberfläche (PySide6) |
-| `app/pipeline.py` | Steuerung von COLMAP/OpenMVS, Fortschritt, Abbruch |
-| `app/markers.py` | Maßstabsbogen erzeugen, Marker erkennen, triangulieren, ausrichten |
-| `app/meshtools.py` | Nachbearbeitung für den 3D-Druck |
-| `app/imageprep.py` | Foto-Ampel, HEIC, Verkleinern |
-| `app/sockel.py` | Kristall-Sockel: Ausrichtung, Hinterschnitt-freier Hohlraum mit Spiel, Sockelformen, Kippsicherheit, Passprobe |
-| `app/silhouette.py` | Silhouetten-Hülle aus den Fotos |
-| `app/slicing.py` | Schichtweises Rastern von Meshes (Grundlage für den Sockel) |
-| `app/sockel_wizard.py` | Reiter „Sockel-Assistent“ (6 Schritte, Live-Vorschau, Anklicken der Einsetzseite) |
-| `app/export.py` | Reiter „Nur Modell“: Ausrichten, Hülle ergänzen, STL/OBJ/3MF/STEP (eigener STEP-Schreiber) |
-| `app/appsettings.py` | Einstellungen (CAD-Programm) und „Im CAD-Programm öffnen“ |
-| `app/viewer.py` | 3D-Vorschau mit Anklicken, Pfeilen und Ebenen |
-| `app/colmap_io.py` | COLMAP-Modell einlesen |
+| `scanforge3d/gui.py` | Oberfläche (PySide6) |
+| `scanforge3d/pipeline.py` | Steuerung von COLMAP/OpenMVS, Fortschritt, Abbruch |
+| `scanforge3d/markers.py` | Maßstabsbogen erzeugen, Marker erkennen, triangulieren, ausrichten |
+| `scanforge3d/meshtools.py` | Nachbearbeitung für den 3D-Druck |
+| `scanforge3d/imageprep.py` | Foto-Ampel, HEIC, Verkleinern |
+| `scanforge3d/sockel.py` | Kristall-Sockel: Ausrichtung, Hinterschnitt-freier Hohlraum mit Spiel, Sockelformen, Kippsicherheit, Passprobe |
+| `scanforge3d/silhouette.py` | Silhouetten-Hülle aus den Fotos |
+| `scanforge3d/slicing.py` | Schichtweises Rastern von Meshes (Grundlage für den Sockel) |
+| `scanforge3d/sockel_wizard.py` | Reiter „Sockel-Assistent“ (6 Schritte, Live-Vorschau, Anklicken der Einsetzseite) |
+| `scanforge3d/export.py` | Reiter „Nur Modell“: Ausrichten, Hülle ergänzen, STL/OBJ/3MF/STEP (eigener STEP-Schreiber) |
+| `scanforge3d/appsettings.py` | Einstellungen (CAD-Programm) und „Im CAD-Programm öffnen“ |
+| `scanforge3d/viewer.py` | 3D-Vorschau mit Anklicken, Pfeilen und Ebenen |
+| `scanforge3d/colmap_io.py` | COLMAP-Modell einlesen |
 | `tests/` | Synthetische Tests (Marker-Genauigkeit, Mesh, kompletter Ablauf mit Attrappen) |
 
 Tests: `python -m tests.test_core`, `python -m tests.test_sockel`, `python -m tests.test_export`,

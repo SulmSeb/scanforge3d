@@ -7,3 +7,4 @@ __pycache__/
 tools/colmap/
 tools/openmvs/
 vc_redist.x64.exe
+*.spec

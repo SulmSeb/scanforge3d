@@ -24,7 +24,7 @@ from .sockel_wizard import SockelWizard, _Job
 from .viewer import MeshViewer
 
 APP_NAME = "ScanForge 3D"
-VERSION = "1.2.0"
+VERSION = "1.2.2"
 STATUS_COLORS = {"ok": "#3fb950", "warn": "#d29922", "bad": "#f85149", "pending": "#6e7681"}
 
 STYLE = """

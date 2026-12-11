@@ -18,7 +18,7 @@ import numpy as np
 import trimesh
 from manifold3d import Manifold, Mesh
 
-from app import colmap_io, silhouette, sockel
+from scanforge3d import colmap_io, silhouette, sockel
 
 
 def hexagon(r, x):

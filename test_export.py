@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from app import export, sockel
+from scanforge3d import export, sockel
 from tests.test_sockel import make_crystal
 
 
@@ -65,7 +65,7 @@ def _check_step_with_occ(path, volume):
 
 def test_hull_merge():
     """Zu kleiner Scan + Hülle des echten Kristalls → exportiertes Modell wächst (max. 1,5 mm)."""
-    from app.silhouette import VoxelHull
+    from scanforge3d.silhouette import VoxelHull
     truth = make_crystal()
     small = truth.copy()
     ctr = truth.bounds.mean(0)

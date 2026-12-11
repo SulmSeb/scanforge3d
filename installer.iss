@@ -1,6 +1,6 @@
 ; Inno-Setup-Skript fuer ScanForge 3D
 #define AppName "ScanForge 3D"
-#define AppVersion "1.2.1"
+#define AppVersion "1.2.2"
 #define AppExe "ScanForge3D.exe"
 
 [Setup]
@@ -19,6 +19,8 @@ SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+; Ohne Administratorrechte installierbar (z. B. Schul-/Firmenlaptop): landet dann im Benutzerordner
+PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
@@ -37,5 +39,6 @@ Name: "{group}\{#AppName} deinstallieren"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installiere Microsoft Visual C++ Laufzeit ..."; Flags: waituntilterminated
+; Die VC++-Laufzeit braucht Adminrechte - ohne Adminrechte wird sie uebersprungen (meist schon vorhanden)
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installiere Microsoft Visual C++ Laufzeit ..."; Flags: waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\{#AppExe}"; Description: "{#AppName} jetzt starten"; Flags: nowait postinstall skipifsilent

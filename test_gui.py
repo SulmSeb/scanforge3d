@@ -36,7 +36,7 @@ def wait(app, cond, timeout=120):
 
 def test_pick_math(app):
     """Klick ins Bild → Strahl trifft den Punkt, der an dieser Stelle zu sehen ist."""
-    from app import viewer
+    from scanforge3d import viewer
     if not viewer.GL_OK:
         print("(OpenGL fehlt – Klick-Test übersprungen)")
         return
@@ -61,7 +61,7 @@ def test_pick_math(app):
 
 def main():
     app = QApplication.instance() or QApplication([])
-    from app import gui
+    from scanforge3d import gui
     app.setStyleSheet(gui.STYLE)
     test_pick_math(app)
     w = gui.MainWindow()

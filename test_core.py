@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import trimesh
 
-from app import colmap_io, markers, meshtools
+from scanforge3d import colmap_io, markers, meshtools
 
 
 def look_at(C, target=np.zeros(3), up=np.array([0, 1.0, 0])):
