@@ -10,10 +10,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThread, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QSplitter, QTabWidget, QTextBrowser,
+                               QProgressBar, QPushButton, QScrollArea, QSplitter, QTabWidget, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from . import imageprep, markers
@@ -24,7 +24,7 @@ from .sockel_wizard import SockelWizard, _Job
 from .viewer import MeshViewer
 
 APP_NAME = "ScanForge 3D"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 STATUS_COLORS = {"ok": "#3fb950", "warn": "#d29922", "bad": "#f85149", "pending": "#6e7681"}
 
 STYLE = """
@@ -42,6 +42,14 @@ QProgressBar { border:1px solid #30343c; border-radius:6px; text-align:center; h
 QProgressBar::chunk { background:#e8772e; border-radius:5px; }
 QComboBox, QDoubleSpinBox, QLineEdit { background:#2d3139; border:1px solid #3d424b; border-radius:5px; padding:4px; }
 QTabWidget::pane { border:none; }
+QRadioButton::indicator { width:14px; height:14px; border-radius:8px; border:2px solid #6e7681; background:#15171b; }
+QRadioButton::indicator:checked { border:2px solid #f0883e; background:qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 #f0883e, stop:0.55 #f0883e, stop:0.6 #15171b); }
+QRadioButton::indicator:disabled { border-color:#3d424b; }
+QScrollBar:vertical { background:#1b1d22; width:12px; margin:0; border:none; }
+QScrollBar::handle:vertical { background:#3d424b; border-radius:5px; min-height:30px; margin:2px; }
+QScrollBar::handle:vertical:hover { background:#4d535d; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:none; }
 QTabBar::tab { background:#23262c; padding:8px 16px; border-top-left-radius:6px; border-top-right-radius:6px; }
 QTabBar::tab:selected { background:#2d3139; color:#f0883e; }
 """
@@ -214,7 +222,7 @@ class MainWindow(QMainWindow):
         self.list.setGridSize(QSize(112, 100))
         self.list.setResizeMode(QListWidget.Adjust)
         self.list.setSelectionMode(QListWidget.ExtendedSelection)
-        self.list.setMinimumHeight(250)
+        self.list.setMinimumHeight(150)
         self.drop_hint = QLabel("Fotos oder Ordner hierher ziehen\n(JPG, PNG, iPhone-HEIC)")
         self.drop_hint.setAlignment(Qt.AlignCenter)
         self.drop_hint.setStyleSheet("color:#6e7681; border:2px dashed #3d424b; border-radius:8px; padding:30px;")
@@ -306,10 +314,25 @@ class MainWindow(QMainWindow):
         self.bar.setFormat("%p %")
         gr.addWidget(self.btn_start)
         gr.addWidget(self.stage_lbl)
-        gr.addWidget(self.bar)
-        gr.addWidget(self.btn_cancel)
-        L.addWidget(g_run)
-        split.addWidget(left)
+        prow = QHBoxLayout()
+        prow.addWidget(self.bar, 1)
+        prow.addWidget(self.btn_cancel)
+        gr.addLayout(prow)
+        # Linke Spalte: Fotos + Einstellungen scrollbar, „Erstellen“ immer sichtbar unten.
+        # (Auf niedrigen Bildschirmen bzw. mit Windows-Skalierung 125–150 % passt sonst nicht alles in
+        # die Höhe, und Qt quetscht die Felder übereinander.)
+        left_scroll = QScrollArea()
+        left_scroll.setWidget(left)
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setFrameShape(QFrame.NoFrame)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        left_col = QWidget()
+        LC = QVBoxLayout(left_col)
+        LC.setContentsMargins(0, 0, 0, 0)
+        LC.addWidget(left_scroll, 1)
+        LC.addWidget(g_run)
+        left_col.setMinimumWidth(left.sizeHint().width() + left_scroll.verticalScrollBar().sizeHint().width() + 8)
+        split.addWidget(left_col)
 
         # rechts: Tabs
         tabs = QTabWidget()

@@ -1,4 +1,4 @@
-# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.2)
+# ScanForge 3D – Kristalle scannen, Modell exportieren, Sockel bauen (Version 1.2.3)
 
 Windows-Programm, das aus Handyfotos (z. B. iPhone) eines Teils ein 3D-Modell erzeugt und es
 direkt druckfertig macht: echte Millimeter, flache Unterseite, aufs Druckbett ausgerichtet.
